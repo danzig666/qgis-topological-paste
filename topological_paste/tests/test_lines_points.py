@@ -3,6 +3,9 @@
 
 import unittest
 
+from qgis.core import QgsGeometry
+
+from topological_paste.geometry_ops import GeometryOps
 from topological_paste.tests.utils import (
     QgisTestCase,
     by_attribute,
@@ -52,6 +55,33 @@ class TestLines(QgisTestCase):
         # consistent 2D noding: the crossing point is a vertex of BOTH lines, neither is split
         self.assertEqual(vertices(old), [(0.0, 0.0), (5.0, 0.0), (20.0, 0.0)])
         self.assertEqual(vertices(new), [(5.0, -5.0), (5.0, 0.0), (5.0, 5.0)])
+
+    def test_r_oblique_crossings_are_not_blocked_by_rounding(self):
+        # a node inserted at a crossing is not exactly on the oblique segment: that is no lost coverage
+        layer = make_layer(
+            wkb="LineString",
+            rows=[
+                ("LINESTRING(650422.2 230379.0,650210.3 230129.5)", ["old", 1]),
+                ("LINESTRING(650255.6 230202.5,650391.9 230151.7)", ["old", 2]),
+            ],
+        )
+        lengths = [f.geometry().length() for f in features_of(layer)]
+        snapshot = make_snapshot([("LINESTRING(650238.3 230291.7,650454.1 230252.3)", {"name": "new", "n": 3})])
+        plan, _ = paste(layer, snapshot)
+        self.assertTrue(any("coverage" in text for text in plan.validated))
+        self.assertEqual(layer.featureCount(), 3)
+        for feature, length in zip(by_attribute(layer, "name", "old"), lengths):
+            self.assertAlmostEqual(feature.geometry().length(), length, places=6)
+
+    def test_r_line_deviation_finds_real_losses(self):
+        ops = GeometryOps()
+        line = QgsGeometry.fromWkt("LINESTRING(650422.211 230378.977,650210.286 230129.458)")
+        short = QgsGeometry(line.constGet().curveSubstring(0, line.length() - 0.01))
+        elsewhere = QgsGeometry.fromWkt("LINESTRING(650000 230000,650001 230000)")
+        self.assertEqual(ops.line_deviation(line, line, 6.5e-7), 0.0)
+        self.assertAlmostEqual(ops.line_deviation(line, short, 6.5e-7), 0.01, places=5)
+        self.assertAlmostEqual(ops.line_deviation(short, line, 6.5e-7), 0.01, places=5)
+        self.assertAlmostEqual(ops.line_deviation(line, elsewhere, 6.5e-7), line.length() + 1.0, places=5)
 
     def test_r_identical_line_reversed_is_reused(self):
         layer = make_layer(wkb="LineString", rows=[("LINESTRING(0 0,10 0,20 5)", ["old", 1])])

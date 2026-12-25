@@ -1034,8 +1034,11 @@ class Planner(object):
             before = self.ops.union([c.work for c in affected] + [item.geometry for item in incoming])
             after_parts = [g for _l, g, pasted, fid in final if pasted or fid in remainders]
             after = self.ops.union(after_parts)
-            difference = before.symDifference(after)
-            size = sum(measure(p, dim) for p in family_parts(difference, dim)) if not difference.isNull() else 0.0
+            if dim == 1:
+                size = self.ops.line_deviation(before, after, self.tolerance + self.grid)
+            else:
+                difference = before.symDifference(after)
+                size = sum(measure(p, dim) for p in family_parts(difference, dim)) if not difference.isNull() else 0.0
             limit = (self.tolerance + self.grid) * (max(before.length(), 1.0) if dim == 2 else 1.0)
             if size > limit:
                 self._issue(

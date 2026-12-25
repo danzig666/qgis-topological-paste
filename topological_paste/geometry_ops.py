@@ -246,6 +246,30 @@ class GeometryOps(object):
             return 0.0
         return sum(measure(p, dim) for p in family_parts(result, dim))
 
+    def line_deviation(self, a, b, distance):
+        """Length of the lines of ``a`` and ``b`` that run farther than ``distance`` from the other one.
+
+        A vertex inserted into an oblique segment is rounded to the nearest double, so the two
+        halves are not exactly collinear with it: a plain symDifference() then returns the whole
+        segment although nothing moved. Parts within the noding tolerance are the same line.
+        """
+        # work near the origin: a buffer this thin is unreliable at national grid coordinates
+        center = a.boundingBox().center()
+        a, b = QgsGeometry(a), QgsGeometry(b)
+        for geometry in (a, b):
+            geometry.translate(-math.floor(center.x()), -math.floor(center.y()))
+        size = 0.0
+        for line, other in ((a, b), (b, a)):
+            zone = other.buffer(distance, 8)
+            difference = line.difference(other)
+            for part in [line] if difference.isNull() else family_parts(difference, 1):
+                rest = part.difference(zone)
+                if rest.isNull() and not part.within(zone):
+                    size += measure(part, 1)  # failed operation, not an empty result
+                else:
+                    size += sum(measure(p, 1) for p in family_parts(rest, 1))
+        return size
+
     def intersection_points(self, a, b):
         """0-dimensional components of a ∩ b (line crossings) as (x, y) tuples."""
         result = a.intersection(b)
