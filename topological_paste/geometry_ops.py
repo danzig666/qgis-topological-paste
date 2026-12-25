@@ -260,9 +260,21 @@ class GeometryOps(object):
             geometry.translate(-math.floor(center.x()), -math.floor(center.y()))
         size = 0.0
         for line, other in ((a, b), (b, a)):
-            zone = other.buffer(distance, 8)
             difference = line.difference(other)
-            for part in [line] if difference.isNull() else family_parts(difference, 1):
+            parts = [line] if difference.isNull() else family_parts(difference, 1)
+            pieces = family_parts(other, 1) if parts else []
+            index = QgsSpatialIndex()
+            for i, piece in enumerate(pieces):
+                index.addFeature(i, piece.boundingBox())
+            for part in parts:
+                # only the lines next to the part: a buffer of the whole network is slow
+                box = part.boundingBox()
+                box.grow(distance)
+                near = [pieces[i] for i in index.intersects(box)]
+                if not near:
+                    size += measure(part, 1)
+                    continue
+                zone = collect(near).buffer(distance, 8)
                 rest = part.difference(zone)
                 if rest.isNull() and not part.within(zone):
                     size += measure(part, 1)  # failed operation, not an empty result
